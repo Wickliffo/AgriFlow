@@ -1,33 +1,77 @@
-<!-- Batch 12 — Terraform provisioning and state guidance -->
+
 # Terraform Provisioning
 
-The Terraform environment in `infra/environments/dev` uses reusable network and ECR modules. The network module creates public, private application, and private database subnet tiers. The ECR module creates immutable, scan-on-push repositories for the API and worker images and retains a bounded number of images.
+Terraform infrastructure is maintained under `infra/environments/dev`, with reusable modules under `infra/modules`.
 
-## Review workflow
+The development environment provisions:
+
+- VPC and subnet tiers
+- Internet gateway and route tables
+- ECR repositories
+- RDS PostgreSQL
+- ECS Fargate API and worker services
+- Application Load Balancer
+- SQS and dead-letter queue
+- Secrets Manager integration
+- CloudWatch logs, dashboard and alarms
+- Optional GitHub Actions OIDC role
+
+## Initial validation
+
+From the repository root:
+
+```bash
+terraform fmt -check -recursive infra
+
+terraform -chdir=infra/environments/dev init -backend=false
+
+terraform -chdir=infra/environments/dev validate
+```
+
+## Development variables
+
+Copy the example:
 
 ```bash
 cd infra/environments/dev
+
 cp terraform.tfvars.example terraform.tfvars
-terraform init
-terraform fmt -recursive
-terraform validate
-terraform plan -var-file=terraform.tfvars
 ```
 
-Terraform state must be protected and must never be committed. The repository includes `backend.hcl.example` as a design template only. A real state bucket must be created with encryption, versioning, access controls, and a documented ownership/teardown plan before remote state is enabled. The `use_lockfile` setting requires a Terraform version that supports S3 lockfiles; verify this with the selected Terraform release before use.
+Review the AWS region, availability zones, subnet CIDRs and allowed ALB ingress CIDRs.
+
+The ALB ingress list is empty by default. Add a trusted public IP in CIDR notation before applying.
+
+## Development network trade-off
+
+ECS tasks use public subnets with public IP assignment to avoid NAT Gateway charges.
+
+The application security group accepts inbound API traffic only from the ALB security group. RDS remains private.
+
+A production network should use private ECS subnets with controlled outbound access through NAT or appropriate VPC endpoints.
+
+## State management
+
+Terraform state must be protected and must never be committed.
+
+The repository includes `backend.hcl.example` as a design template. A real remote state bucket must be created with encryption, versioning, access controls and a documented ownership and teardown plan before remote state is enabled.
+
+Commit `.terraform.lock.hcl` after provider initialization. Do not commit `.terraform/`, state files or plans.
 
 ## Image delivery
 
-The ECR module creates separate `api` and `worker` repositories with immutable tags and scan-on-push enabled. Deployment automation must publish a unique, reviewable image tag such as a Git commit SHA rather than relying on `latest`.
+The ECR module creates separate API and worker repositories with immutable tags and scan-on-push enabled.
+
+Use Git commit SHA tags rather than relying on `latest`.
 
 ## Apply checkpoint
 
-No `terraform apply` is performed by the repository build process. Applying requires:
+Do not run `terraform apply` until:
 
-1. An authorized AWS identity or short-lived role/session.
-2. A confirmed AWS region and account.
-3. A reviewed plan.
-4. A budget and cost limit.
-5. Confirmation that the environment can be destroyed after testing.
+1. The AWS account and region are confirmed.
+2. AWS Educate permissions and service availability are confirmed.
+3. A budget and cost limit are understood.
+4. The plan has been reviewed.
+5. A teardown procedure is documented.
 
-Do not place AWS access keys, tokens, or account-specific secrets in Terraform files.
+The development RDS instance, ECS tasks, ALB and related services can incur charges. Confirm the account's actual pricing and credits before provisioning.

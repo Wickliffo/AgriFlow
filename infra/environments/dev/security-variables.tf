@@ -1,12 +1,10 @@
+
 # Batch 14 — messaging and security variables
-variable "database_url_secret_name" {
-  type    = string
-  default = "agriflow/dev/database-url"
-}
 
 variable "archive_bucket_name" {
-  type    = string
-  default = ""
+  type        = string
+  default     = ""
+  description = "Optional globally unique S3 archive bucket name."
 }
 
 variable "sqs_message_retention_seconds" {

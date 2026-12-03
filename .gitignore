@@ -1,3 +1,4 @@
+
 # Python
 __pycache__/
 *.py[cod]
@@ -18,20 +19,20 @@ htmlcov/
 
 # Local databases and runtime data
 *.db
-*.sqlite3
 *.sqlite
+*.sqlite3
 postgres-data/
 
-# IDE and OS files
+# IDE and OS
 .vscode/
 .idea/
 .DS_Store
 
-# Build artifacts
+# Python build artifacts
 dist/
 build/
 
-# Infrastructure state and plans
+# Terraform state and generated files
 .terraform/
 *.tfstate
 *.tfstate.*
@@ -43,6 +44,9 @@ infra/**/*.tfstate.*
 infra/**/*.tfplan
 infra/**/terraform.tfvars
 !infra/**/terraform.tfvars.example
+
+# Keep Terraform dependency lock files committed.
+# infra/**/.terraform.lock.hcl must NOT be ignored.
 
 # Logs
 *.log

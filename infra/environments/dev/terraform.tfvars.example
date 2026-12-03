@@ -1,6 +1,7 @@
+
 aws_region = "af-south-1"
 environment = "dev"
-owner      = "your-name"
+owner       = "agriflow-portfolio"
 
 availability_zones = [
   "af-south-1a",
@@ -22,8 +23,18 @@ private_db_subnet_cidrs = [
   "10.30.22.0/24",
 ]
 
-# NAT gateways are billable. Keep false unless private tasks need internet egress.
+# ECS tasks use public subnets in this cost-conscious development design.
+# RDS remains private. NAT is therefore not needed for these tasks.
 enable_nat_gateway = false
 
-# Restrict this to your office/home public IP before applying in a real account.
-alb_ingress_cidrs = ["0.0.0.0/0"]
+# Add your own public IP as a /32 before applying.
+# Example format: ["203.0.113.10/32"]
+# An empty list deliberately leaves the ALB inaccessible.
+alb_ingress_cidrs = []
+
+# Leave null unless you already have an ACM certificate.
+alb_certificate_arn = null
+
+# Set this to the exact GitHub repository owner/name when enabling OIDC.
+github_repository = ""
+github_branch = "main"

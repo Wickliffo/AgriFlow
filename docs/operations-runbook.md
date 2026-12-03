@@ -1,45 +1,89 @@
-<!-- Batch 16 — reliability and operations runbook -->
+
 # AgriFlow Operations Runbook
 
-## Failure evidence
+## Local verification
 
-The local suite is the deterministic failure-injection harness. `test_worker_retries_failed_messages_with_a_bound` proves bounded retries without duplicate success, callback tests prove duplicate and unmatched callback behavior, provider tests cover success/failure/timeout/unknown outcomes, and settlement tests prove balanced journal and explainable reconciliation behavior.
-
-Run the evidence locally with:
+Run:
 
 ```bash
 pytest -q
 ruff check .
+python -m compileall -q app tests migrations
 ```
 
-These tests do not claim a live AWS outage was reproduced. Cloud failure evidence must be collected in a disposable, budget-approved environment and attached with timestamps, task IDs, queue metrics, and recovery results.
+The local suite tests payment processing, callback handling, event retries, journal posting and reconciliation.
 
-## DLQ inspection and replay
+These tests do not prove live AWS behaviour.
 
-Inspect first, without changing queue state:
+## Health checks
+
+- `/healthz` checks application liveness.
+- `/readyz` checks application readiness, including PostgreSQL connectivity.
+
+A healthy process is not necessarily ready to receive traffic.
+
+## SQS and DLQ inspection
+
+Inspect DLQ metadata without receiving messages:
 
 ```bash
-python scripts/replay_dlq.py --dlq-url "$DLQ_URL" --target-url "$EVENTS_URL"
+python scripts/replay_dlq.py \
+  --dlq-url "$DLQ_URL"
 ```
 
-After identifying the cause and approving replay, use `--apply`. Replay in small batches, watch worker logs and `EventProcessingHistory`, and stop if failures recur. The worker's event ID handling makes duplicate delivery safe; the journal and reconciliation records remain the source of truth.
+This reports approximate visible and in-flight message counts.
+
+After investigating the cause and approving replay:
+
+```bash
+python scripts/replay_dlq.py \
+  --dlq-url "$DLQ_URL" \
+  --target-url "$EVENTS_URL" \
+  --limit 5 \
+  --apply
+```
+
+Replay in small batches. Monitor worker logs, event-processing history and queue depth.
+
+SQS standard queues can deliver duplicates. Event processing must remain idempotent.
 
 ## ECS rollback
 
-1. Stop further rollout by disabling the deployment workflow or scaling the affected service to zero only if necessary.
-2. Identify the last healthy task definition/image SHA.
-3. Update the service to the prior task definition and wait for service stability.
-4. Verify `/healthz`, `/readyz`, worker logs, queue age, and DLQ depth.
-5. Run reconciliation for the affected time window and compare journal totals before and after recovery.
+1. Identify the last healthy task-definition revision.
+2. Update the affected service to the prior task definition.
+3. Wait for ECS service stability.
+4. Verify `/healthz` and `/readyz`.
+5. Inspect worker logs, queue age and DLQ depth.
+6. Run reconciliation for the affected period.
 
-## Database and transaction recovery
+## Payment and settlement incidents
 
-Do not manually edit payment states or posted journal entries. For a failed transaction, inspect the database transaction log/application logs and rerun the idempotent operation through the application boundary. Use a reversal/adjustment workflow for any accounting correction. Confirm balanced debits and credits and record the incident reference in the reconciliation output.
+Do not manually edit payment states or posted journal lines.
 
-## Secret and archive incidents
+For uncertain provider outcomes:
 
-If the database secret is exposed, rotate it in Secrets Manager, update dependent configuration, and force a new ECS deployment. S3 archive access is private and write-scoped; investigate CloudTrail and IAM activity before changing permissions. Do not copy production payloads into tickets or test fixtures.
+1. Keep the payment in an uncertain or review state.
+2. Investigate the provider reference and available provider evidence.
+3. Resolve the payment through an authorised state transition.
+4. Confirm that the correct event reaches the worker.
+5. Verify the corresponding journal and reconciliation results.
+
+Use reversal or adjustment entries for accounting corrections. Do not delete or overwrite posted accounting history.
+
+## Database recovery
+
+Do not delete the PostgreSQL volume to resolve migration errors.
+
+Inspect the Alembic revision, database state and migration logs. Take a backup before any recovery operation.
+
+## Secrets
+
+Never paste AWS credentials, database passwords or provider secrets into Git, logs, test fixtures or support messages.
+
+Rotate exposed credentials using the appropriate secret-management process.
 
 ## Limitations
 
-The sandbox has no Docker daemon, Terraform CLI, AWS credentials, or live cloud environment. Therefore this repository currently proves local behavior and statically reviewed infrastructure, not a completed AWS outage drill. The first live validation requires an authorized short-lived AWS role, confirmed region/account, budget approval, and a teardown plan.
+The local test suite and static Terraform validation do not prove a completed AWS deployment or a live cloud recovery exercise.
+
+AWS validation requires an authorised account, approved region, confirmed budget and a documented teardown plan.

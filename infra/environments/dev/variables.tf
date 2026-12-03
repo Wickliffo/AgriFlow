@@ -41,6 +41,13 @@ variable "enable_nat_gateway" {
 }
 
 variable "alb_ingress_cidrs" {
-  type    = list(string)
-  default = ["0.0.0.0/0"]
+  type        = list(string)
+  default     = []
+  description = "Explicit trusted client CIDRs allowed to reach the ALB."
+}
+
+variable "alb_certificate_arn" {
+  type        = string
+  default     = null
+  description = "Optional ACM certificate ARN for the ALB HTTPS listener."
 }

@@ -1,12 +1,48 @@
-<!-- Batch 14 — cloud messaging and security guide -->
+
 # Cloud Messaging and Security
 
-The cloud event path uses an encrypted SQS standard queue with a dead-letter queue and a redrive policy. Messages that exceed the receive threshold are visible in the DLQ for investigation or controlled replay. S3 is private, encrypted, public-access blocked, and lifecycle-managed for archived events.
+## Messaging
 
-The ECS task definition reads `DATABASE_URL` from Secrets Manager rather than embedding it in the image or task definition environment. The ECS execution role retrieves the secret during task startup; the runtime task role is separately limited to the secret, queue operations, and event archival paths.
+The cloud event path uses an encrypted SQS standard queue with a dead-letter queue and a redrive policy.
 
-The database secret resource is created by Terraform, but its value must be populated through an approved secret-management workflow before ECS tasks can become healthy. Never commit the secret value or put it in a tracked `.tfvars` file.
+SQS standard queues provide at-least-once delivery. Duplicate and out-of-order messages are possible. AgriFlow uses event IDs and database-backed processing history to make repeated processing safe.
 
-CloudWatch alarms cover DLQ visibility and a low running-task count for the API service. Add notification targets only after an account-specific alerting decision has been made.
+The worker acknowledges an SQS message only after its database transaction succeeds. Failed messages remain unacknowledged and are handled through the queue visibility timeout and redrive policy.
 
-The current application still uses the local queue implementation by default. The AWS adapter is added behind the queue boundary and is enabled only when the cloud deployment configuration selects SQS.
+## Database credentials
+
+RDS manages its master password in Secrets Manager.
+
+The ECS execution role is allowed to retrieve the RDS-managed secret. The password is injected into the container as `DB_PASSWORD`. The application constructs its database connection URL at runtime.
+
+Database credentials must never be embedded in images, task-definition environment values, source files or Git-tracked Terraform variable files.
+
+## IAM
+
+The ECS task role is limited to the application queue operations.
+
+The ECS execution role handles image retrieval, log delivery and secret retrieval.
+
+The GitHub Actions role uses OIDC rather than long-lived AWS access keys. Its trust policy restricts the repository and branch.
+
+## Network controls
+
+RDS is private and accepts PostgreSQL traffic only from the application security group.
+
+The development deployment places ECS tasks in public subnets to avoid NAT Gateway charges. The application security group permits inbound API traffic only from the ALB security group.
+
+The ALB has no client CIDR access by default. Add a trusted client CIDR before applying.
+
+This network design is intended for a restricted development environment, not production.
+
+## S3
+
+The S3 archive bucket has public access blocked, server-side encryption and a lifecycle policy.
+
+The current application does not yet write event archives to S3. No production archival capability is claimed.
+
+## Operational monitoring
+
+CloudWatch resources monitor DLQ visibility, API errors, queue age and ECS running task count.
+
+Review alarms and logs during any failure-injection or recovery exercise. Never copy real financial or personal information into test fixtures or incident reports.

@@ -1,12 +1,71 @@
-<!-- Batch 15 — CI/CD and OIDC guide -->
+
 # CI/CD and AWS OIDC
 
-`.github/workflows/ci-cd.yml` runs Ruff, pytest, Python compilation, Terraform formatting, and Terraform validation on pull requests and pushes to `main`. Pushes to `main` then build immutable SHA-tagged images, scan the API image with Trivy, and restart the ECS API and worker services.
+## Continuous integration
 
-The deployment job uses GitHub Actions OIDC rather than long-lived AWS access keys. Set `github_repository` to the exact `owner/repository` and keep `github_branch` at `main` unless a deliberate release branch is used. The generated role trust policy restricts both the repository and branch subject. Configure the resulting role ARN as the GitHub environment secret `AWS_DEPLOY_ROLE_ARN`.
+`.github/workflows/ci-cd.yml` runs the following checks on pull requests and pushes to `main`:
 
-Configure these GitHub environment variables for the `dev` environment: `AWS_REGION`, `ECR_REGISTRY`, `API_REPOSITORY`, `WORKER_REPOSITORY`, `ECS_CLUSTER`, `API_SERVICE`, and `WORKER_SERVICE`. The ECR registry is normally `<account-id>.dkr.ecr.<region>.amazonaws.com`; repository names must match the Terraform outputs.
+- Ruff
+- pytest
+- Python compilation
+- Terraform formatting
+- Terraform validation
 
-The workflow does not run Terraform apply. Infrastructure changes require a separately reviewed plan and apply checkpoint. To roll back an application deployment, rerun the workflow from the desired commit or update the ECS services to a previously registered task definition/image tag. Keep the previous SHA available until the new service is healthy.
+The deployment job runs only after the checks succeed.
 
-Before enabling the workflow, verify the OIDC thumbprint/provider with the selected AWS account and current GitHub Actions documentation. No AWS credentials are required for local tests; no deployment job should be enabled until account, region, budget, and teardown approval are confirmed.
+## Image delivery
+
+The workflow builds separate API and worker images and tags both with the Git commit SHA.
+
+Both images are pushed to their corresponding ECR repositories and scanned with Trivy.
+
+## ECS deployment
+
+The workflow reads the currently deployed task definitions, updates the corresponding container image references, registers new task-definition revisions and updates the ECS services.
+
+It then waits for the API and worker services to become stable.
+
+This avoids the previous problem where a service restart could continue using an older image reference.
+
+## GitHub OIDC
+
+The deployment job uses GitHub Actions OIDC instead of long-lived AWS access keys.
+
+Set `github_repository` to the exact `owner/repository` and `github_branch` to the intended deployment branch.
+
+Configure the generated role ARN as the GitHub environment secret:
+
+`AWS_DEPLOY_ROLE_ARN`
+
+The `dev` environment requires these variables:
+
+- `AWS_REGION`
+- `ECR_REGISTRY`
+- `API_REPOSITORY`
+- `WORKER_REPOSITORY`
+- `ECS_CLUSTER`
+- `API_SERVICE`
+- `WORKER_SERVICE`
+
+The ECR registry is normally:
+
+`<account-id>.dkr.ecr.<region>.amazonaws.com`
+
+Repository names, cluster name and service names must match Terraform outputs.
+
+## Infrastructure changes
+
+The workflow does not run `terraform apply`.
+
+Infrastructure changes require a separately reviewed Terraform plan and an explicit apply decision.
+
+## Rollback
+
+1. Identify the last healthy ECS task-definition revision.
+2. Update the affected ECS service to that task definition.
+3. Wait for the service to stabilise.
+4. Verify `/healthz` and `/readyz`.
+5. Inspect worker logs, queue age and DLQ depth.
+6. Run reconciliation for the affected period.
+
+Keep previously deployed image tags available until the new deployment has been verified.

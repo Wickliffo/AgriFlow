@@ -1,52 +1,103 @@
-# Batch 10 — local container stack
+
+# Batch 10 — local application stack
+
 services:
   postgres:
     image: postgres:16-alpine
+
     environment:
       POSTGRES_DB: agriflow
       POSTGRES_USER: agriflow
       POSTGRES_PASSWORD: agriflow
+
     volumes:
       - postgres-data:/var/lib/postgresql/data
+
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U agriflow -d agriflow"]
+      test:
+        - CMD-SHELL
+        - pg_isready -U agriflow -d agriflow
       interval: 5s
       timeout: 5s
       retries: 10
+
+    restart: unless-stopped
+
+
+  migrate:
+    build:
+      context: .
+      dockerfile: Dockerfile
+
+    environment:
+      APP_ENV: development
+      DATABASE_URL: postgresql+psycopg://agriflow:agriflow@postgres:5432/agriflow
+
+    command:
+      - alembic
+      - upgrade
+      - head
+
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+    restart: "no"
+
 
   api:
     build:
       context: .
       dockerfile: Dockerfile
-      network: host
+
     environment:
       APP_ENV: development
       LOG_LEVEL: INFO
       DATABASE_URL: postgresql+psycopg://agriflow:agriflow@postgres:5432/agriflow
       PAYMENT_PROVIDER: simulated
       QUEUE_BACKEND: local
-    command: ["sh", "-c", "alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port 8000"]
+
+    command:
+      - uvicorn
+      - app.main:app
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8000"
+
     ports:
       - "8000:8000"
+
     depends_on:
-      postgres:
-        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+
+    restart: unless-stopped
+
 
   worker:
     build:
       context: .
       dockerfile: Dockerfile
-      network: host
+
     environment:
       APP_ENV: development
       LOG_LEVEL: INFO
       DATABASE_URL: postgresql+psycopg://agriflow:agriflow@postgres:5432/agriflow
       PAYMENT_PROVIDER: simulated
       QUEUE_BACKEND: local
-    command: ["sh", "-c", "alembic upgrade head && python -m app.workers.main"]
+
+    command:
+      - python
+      - -m
+      - app.workers.main
+
     depends_on:
-      postgres:
-        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+
+    restart: unless-stopped
+
 
 volumes:
   postgres-data:

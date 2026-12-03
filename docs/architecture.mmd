@@ -1,25 +1,47 @@
-%% Batch 17 — final architecture evidence
+
+%% AgriFlow — local and cloud architecture
 flowchart LR
-  Client[API client] --> ALB[ALB HTTP dev / HTTPS future]
+  Client[API client] --> ALB[Application Load Balancer]
   ALB --> API[ECS Fargate API]
+
   API --> RDS[(RDS PostgreSQL)]
   API --> Provider[Simulated B2C provider]
+
   Provider --> Callback[Callback inbox]
-  API --> Outbox[Transactional outbox]
-  Outbox --> SQS[SQS events queue]
+  Callback --> RDS
+
+  RDS --> Outbox[Transactional outbox]
+  Outbox --> SQS[SQS standard queue]
+
   SQS --> Worker[ECS Fargate worker]
-  SQS --> DLQ[DLQ]
+  SQS --> DLQ[Dead-letter queue]
+
   Worker --> RDS
   Worker --> Journal[Settlement journal]
-  Worker --> S3[S3 private archive]
+  Journal --> RDS
+
   Secret[Secrets Manager] --> API
   Secret --> Worker
-  CW[CloudWatch logs / alarms / dashboard] -.-> API
-  CW -.-> Worker
 
-  subgraph Local[Local MVP]
+  CW[CloudWatch logs and alarms] -.-> API
+  CW -.-> Worker
+  CW -.-> SQS
+
+  Archive[S3 archive foundation] -.-> Future[Future archival writer]
+
+  subgraph Local[Local development]
     LocalAPI[FastAPI]
+    LocalDB[(PostgreSQL)]
+    LocalProvider[Simulated provider]
+    LocalOutbox[Transactional outbox]
     LocalQueue[Local queue]
     LocalWorker[Local worker]
-    LocalAPI --> LocalQueue --> LocalWorker
+
+    LocalAPI --> LocalDB
+    LocalAPI --> LocalProvider
+    LocalProvider --> LocalDB
+    LocalDB --> LocalOutbox
+    LocalOutbox --> LocalQueue
+    LocalQueue --> LocalWorker
+    LocalWorker --> LocalDB
   end

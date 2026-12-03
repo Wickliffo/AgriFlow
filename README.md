@@ -1,74 +1,192 @@
+
 # AgriFlow
 
-AgriFlow is a cloud engineering portfolio project for agricultural delivery settlement and payment reconciliation. It records produce deliveries, calculates settlement obligations, simulates B2C payment outcomes, processes callbacks and asynchronous events, maintains a balanced operational journal, and reconciles payment records.
+AgriFlow is a cloud engineering portfolio project for agricultural delivery settlement and payment reconciliation.
 
-The project is being built in three levels:
+It models a cooperative-to-farmer workflow:
 
-1. **Local MVP:** FastAPI, PostgreSQL, a simulated payment provider, a callback inbox, a transactional outbox, a local worker, settlement journaling, reconciliation, tests, and Docker.
-2. **AWS deployment:** Terraform, VPC networking, ECR, ECS Fargate, ALB, RDS PostgreSQL, SQS/DLQ, IAM, Secrets Manager, S3 where justified, and CloudWatch.
-3. **Advanced evidence:** GitHub Actions with AWS OIDC, failure injection, recovery evidence, performance and cost evaluation, security review, and portfolio documentation.
+1. A farmer delivers produce to a collection centre.
+2. The system calculates the settlement value using a versioned pricing rule.
+3. A payment instruction is created for the farmer.
+4. A simulated payment provider returns a submission outcome.
+5. Provider callbacks update the payment lifecycle.
+6. A transactional outbox publishes payment events.
+7. A worker processes events idempotently.
+8. Settlement journals record financial obligations and confirmed payments.
+9. Reconciliation identifies inconsistencies and missing records.
 
-## Current status
+The application is designed to run locally before cloud deployment.
 
-The repository has completed the local MVP and the cloud/advanced implementation batches through **Batch 17**. The local behavior is tested; AWS Terraform, GitHub OIDC, and live deployment remain reviewable but unvalidated until an authorized account, region, budget, and teardown plan are provided.
+## Project scope
+
+AgriFlow demonstrates:
+
+- Python and FastAPI backend development
+- PostgreSQL relational data modelling
+- SQLAlchemy and Alembic migrations
+- Payment state transitions and idempotency
+- Callback inbox and transactional outbox patterns
+- Local queue and AWS SQS integration
+- Worker retries and event processing history
+- Balanced operational settlement journals
+- Financial reconciliation
+- Docker and Docker Compose
+- Terraform-based AWS infrastructure
+- GitHub Actions and AWS OIDC deployment
+
+The payment provider is simulated. No real money is transferred.
+
+## Architecture
+
+The local system uses FastAPI, PostgreSQL, a simulated provider and a local worker.
+
+The cloud design uses:
+
+- Amazon RDS PostgreSQL
+- Amazon ECS Fargate
+- Amazon ECR
+- Application Load Balancer
+- Amazon SQS and DLQ
+- AWS Secrets Manager
+- Amazon CloudWatch
+- Terraform
+- GitHub Actions with OIDC
+
+S3 is provisioned as an archive foundation, but application-level event archival is not yet implemented.
 
 ## Engineering principles
 
-- Build and validate locally before deploying to AWS.
-- Preserve financial history; do not silently overwrite or delete financial records.
-- Treat external callbacks as untrusted input.
+- Build and validate locally before deploying.
+- Preserve financial history.
+- Never silently overwrite posted journal entries.
+- Use reversal entries for accounting corrections.
+- Treat provider callbacks as untrusted input.
 - Guarantee idempotent financial effects, not exactly-once event delivery.
-- Do not automatically retry an uncertain B2C payout.
-- Separate deployment identities from runtime identities.
-- Keep the project runnable locally after cloud resources are destroyed.
-- Distinguish implemented, tested, simulated, and future-work features.
+- Do not automatically retry uncertain payouts.
+- Keep deployment and runtime identities separate.
+- Keep AWS resources optional so the local application remains usable after cloud teardown.
+- Distinguish implemented, tested, simulated and planned capabilities.
 
 ## Repository layout
 
 ```text
-app/                 Application package
-  api/               HTTP routes
-  core/              Settings and cross-cutting concerns
-  models/            Database models
-  schemas/           API schemas
-  services/          Business services
-  repositories/      Persistence access
-  integrations/      Payment and external-system adapters
-  workers/           Asynchronous worker code
-tests/               Unit, integration, and failure tests
-migrations/          Database migrations
-database/            Database support files
-infra/               Terraform environments and modules
-docker/              Container support files
-monitoring/          Dashboards and monitoring definitions
-docs/                Architecture and operational documentation
-.github/workflows/   CI/CD workflows
+app/
+  api/
+    routes/
+  core/
+  db/
+  integrations/
+  models/
+  schemas/
+  services/
+  workers/
+
+tests/
+  unit/
+  integration/
+  failure/
+
+migrations/
+  versions/
+
+infra/
+  environments/
+    dev/
+  modules/
+    ecr/
+    network/
+
+scripts/
+docs/
+monitoring/
+docker/
+.github/
+  workflows/
 ```
 
-## Development prerequisites
+## Local environment
 
-The target local toolchain is Python 3.12+, Git, Docker, Docker Compose, and PostgreSQL through Docker Compose. Terraform and the AWS CLI are needed only for Level 2. See [`docs/environment.md`](docs/environment.md) for the inspected environments and current limitations.
+The project uses:
 
-## Local development commands
+- Python 3.12+
+- PostgreSQL
+- FastAPI
+- SQLAlchemy
+- Alembic
+- Docker
+- Docker Compose
 
-After the development dependencies are installed, the local workflow is:
+See [Environment](docs/environment.md).
+
+## Local verification
+
+Activate the existing virtual environment:
 
 ```bash
-python3 -m venv .venv
-. .venv/bin/activate
-python -m pip install --upgrade pip
-python -m pip install -e '.[dev]'
-pytest
-ruff check .
-python scripts/benchmark_health.py --requests 200
+cd ~/Documents/AgriFlow
+source .venv/bin/activate
 ```
 
-The containerized local stack is defined in [`docker-compose.yml`](docker-compose.yml). See [`docs/containers.md`](docs/containers.md) for Docker startup, logs, health checks, and teardown instructions.
+Run:
 
-Do not copy real payment credentials into this repository. Use `.env.example` as the configuration reference and keep real values in an untracked `.env` file or a managed secret store.
+```bash
+pytest -q
+ruff check .
+python -m compileall -q app tests migrations
+```
 
-See [`docs/final-evaluation.md`](docs/final-evaluation.md) for implemented-versus-simulated scope, performance methodology, cost posture, security review, and reviewer checklist. See [`docs/operations-runbook.md`](docs/operations-runbook.md) for failure recovery and DLQ replay.
+Check the migration history:
+
+```bash
+alembic heads
+alembic history
+```
+
+The expanded tests must pass before the project is treated as ready for AWS.
+
+## Local containers
+
+The local stack is defined in `docker-compose.yml`.
+
+It includes PostgreSQL, a one-time migration service, the API and the worker.
+
+See [Containers](docs/containers.md).
+
+## AWS deployment
+
+Terraform is maintained under `infra/environments/dev`.
+
+The development design uses ECS tasks in public subnets to avoid NAT Gateway charges, while RDS remains private. The ALB has no allowed client CIDRs by default.
+
+A trusted CIDR must be configured before the ALB is accessible.
+
+AWS deployment remains subject to:
+
+- AWS Educate account permissions
+- Available services in the selected region
+- IAM restrictions
+- Budget and credits
+- Resource teardown planning
+- Terraform validation and reviewed plans
+
+See [Terraform](docs/terraform.md) and [AWS Application Deployment](docs/aws-application-deployment.md).
+
+## Security and limitations
+
+The simulated provider is not a production payment integration.
+
+Provider-specific callback authentication, production API authentication, a complete S3 archival writer and production network hardening remain separate requirements.
+
+Do not commit `.env`, database credentials, AWS credentials, private keys or payment-provider secrets.
 
 ## Scope exclusions
 
-AgriFlow does not include a dedicated frontend, machine learning, Kubernetes, unnecessary microservices, multiple cloud providers, or real financial transactions. Daraja integration is a later sandbox adapter; the local MVP uses a simulated provider.
+AgriFlow does not include:
+
+- Machine learning
+- Kubernetes
+- A dedicated frontend
+- Unnecessary microservices
+- Multiple cloud providers
+- Real financial transactions
+- Production Safaricom payment processing

@@ -1,6 +1,8 @@
 # Batch 8 — worker process entrypoint
-import os
 
+import time
+
+from app.core.config import get_settings
 from app.db.session import SessionLocal
 from app.integrations.sqs_queue import SqsQueue
 from app.services.outbox import publish_pending
@@ -9,23 +11,51 @@ from app.workers.worker import LocalWorker
 
 
 def create_queue() -> LocalQueue | SqsQueue:
-    queue_url = os.getenv("QUEUE_URL")
-    return SqsQueue(queue_url) if queue_url else LocalQueue()
+    settings = get_settings()
+
+    if settings.queue_backend == "local":
+        return LocalQueue()
+
+    if settings.queue_backend == "sqs":
+        if not settings.sqs_queue_url:
+            raise RuntimeError("QUEUE_BACKEND is sqs but SQS_QUEUE_URL is not configured")
+
+        return SqsQueue(
+            queue_url=settings.sqs_queue_url,
+            region_name=settings.aws_region,
+        )
+
+    raise RuntimeError(f"unsupported_queue_backend:{settings.queue_backend}")
 
 
 def run_once() -> int:
     queue = create_queue()
+
     with SessionLocal() as session:
         published = publish_pending(session, queue)
-        LocalWorker(session, queue).drain()
+
+        worker = LocalWorker(
+            db=session,
+            queue=queue,
+            max_attempts=5,
+        )
+
+        worker.drain()
+
     return published
 
 
 def run_forever(interval_seconds: float = 2.0) -> None:
-    import time
-
     while True:
-        run_once()
+        try:
+            run_once()
+        except Exception:
+            # Keep the worker process alive after transient database or
+            # queue errors. The exception is still visible in container logs.
+            import logging
+
+            logging.getLogger(__name__).exception("worker_iteration_failed")
+
         time.sleep(interval_seconds)
 
 

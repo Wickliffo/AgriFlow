@@ -13,6 +13,7 @@ from sqlalchemy import (
     Enum,
     ForeignKey,
     Index,
+    Integer,
     Numeric,
     String,
     Text,
@@ -266,11 +267,19 @@ class PaymentAttempt(Base, TimestampMixin):
 
 class PaymentTransition(Base):
     __tablename__ = "payment_transitions"
+    __table_args__ = (
+        UniqueConstraint(
+            "payment_instruction_id",
+            "sequence_number",
+            name="uq_payment_transitions_payment_sequence",
+        ),
+    )
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
     payment_instruction_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("payment_instructions.id"), index=True
     )
+    sequence_number: Mapped[int] = mapped_column(Integer, nullable=False)
     from_state: Mapped[PaymentState | None] = mapped_column(
         Enum(PaymentState, name="transition_from_state")
     )
@@ -324,20 +333,52 @@ class JournalEntry(Base):
 class JournalLine(Base):
     __tablename__ = "journal_lines"
     __table_args__ = (
-        CheckConstraint("debit >= 0 AND credit >= 0", name="ck_journal_lines_nonnegative"),
-        CheckConstraint("NOT (debit > 0 AND credit > 0)", name="ck_journal_lines_one_side"),
+        CheckConstraint(
+            "debit >= 0 AND credit >= 0",
+            name="ck_journal_lines_nonnegative",
+        ),
+        CheckConstraint(
+            "NOT (debit > 0 AND credit > 0)",
+            name="ck_journal_lines_one_side",
+        ),
+        CheckConstraint(
+            "debit > 0 OR credit > 0",
+            name="ck_journal_lines_nonzero_side",
+        ),
     )
 
-    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
-    journal_entry_id: Mapped[uuid.UUID] = mapped_column(
-        ForeignKey("journal_entries.id"), index=True
+    id: Mapped[uuid.UUID] = mapped_column(
+        primary_key=True,
+        default=uuid.uuid4,
     )
-    account_code: Mapped[str] = mapped_column(String(80), index=True)
-    debit: Mapped[Decimal] = mapped_column(Numeric(18, 4), default=Decimal("0"), nullable=False)
-    credit: Mapped[Decimal] = mapped_column(Numeric(18, 4), default=Decimal("0"), nullable=False)
+
+    journal_entry_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("journal_entries.id"),
+        index=True,
+    )
+
+    account_code: Mapped[str] = mapped_column(
+        String(80),
+        index=True,
+    )
+
+    debit: Mapped[Decimal] = mapped_column(
+        Numeric(18, 4),
+        default=Decimal("0"),
+        nullable=False,
+    )
+
+    credit: Mapped[Decimal] = mapped_column(
+        Numeric(18, 4),
+        default=Decimal("0"),
+        nullable=False,
+    )
+
     memo: Mapped[str | None] = mapped_column(String(255))
 
-    entry: Mapped[JournalEntry] = relationship(back_populates="lines")
+    entry: Mapped[JournalEntry] = relationship(
+        back_populates="lines",
+    )
 
 
 class ReconciliationRun(Base, TimestampMixin):
