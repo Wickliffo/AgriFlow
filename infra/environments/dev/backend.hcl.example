@@ -1,0 +1,7 @@
+# This file is an example only. Do not use it until the state bucket exists,
+# versioning/encryption are enabled, and access/teardown ownership is documented.
+bucket         = "replace-with-agriflow-tf-state-bucket"
+key            = "dev/terraform.tfstate"
+region         = "af-south-1"
+use_lockfile   = true
+encrypt        = true

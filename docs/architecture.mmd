@@ -1,0 +1,25 @@
+%% Batch 17 — final architecture evidence
+flowchart LR
+  Client[API client] --> ALB[ALB HTTP dev / HTTPS future]
+  ALB --> API[ECS Fargate API]
+  API --> RDS[(RDS PostgreSQL)]
+  API --> Provider[Simulated B2C provider]
+  Provider --> Callback[Callback inbox]
+  API --> Outbox[Transactional outbox]
+  Outbox --> SQS[SQS events queue]
+  SQS --> Worker[ECS Fargate worker]
+  SQS --> DLQ[DLQ]
+  Worker --> RDS
+  Worker --> Journal[Settlement journal]
+  Worker --> S3[S3 private archive]
+  Secret[Secrets Manager] --> API
+  Secret --> Worker
+  CW[CloudWatch logs / alarms / dashboard] -.-> API
+  CW -.-> Worker
+
+  subgraph Local[Local MVP]
+    LocalAPI[FastAPI]
+    LocalQueue[Local queue]
+    LocalWorker[Local worker]
+    LocalAPI --> LocalQueue --> LocalWorker
+  end

@@ -1,0 +1,29 @@
+aws_region = "af-south-1"
+environment = "dev"
+owner      = "your-name"
+
+availability_zones = [
+  "af-south-1a",
+  "af-south-1b",
+]
+
+public_subnet_cidrs = [
+  "10.30.1.0/24",
+  "10.30.2.0/24",
+]
+
+private_app_subnet_cidrs = [
+  "10.30.11.0/24",
+  "10.30.12.0/24",
+]
+
+private_db_subnet_cidrs = [
+  "10.30.21.0/24",
+  "10.30.22.0/24",
+]
+
+# NAT gateways are billable. Keep false unless private tasks need internet egress.
+enable_nat_gateway = false
+
+# Restrict this to your office/home public IP before applying in a real account.
+alb_ingress_cidrs = ["0.0.0.0/0"]

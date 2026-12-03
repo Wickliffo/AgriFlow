@@ -1,0 +1,91 @@
+# Batch 15 — CI/CD, image scanning, and ECS deployment workflow
+name: CI/CD
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  AWS_REGION: ${{ vars.AWS_REGION }}
+  ECR_REGISTRY: ${{ vars.ECR_REGISTRY }}
+  API_REPOSITORY: ${{ vars.API_REPOSITORY }}
+  WORKER_REPOSITORY: ${{ vars.WORKER_REPOSITORY }}
+  ECS_CLUSTER: ${{ vars.ECS_CLUSTER }}
+  API_SERVICE: ${{ vars.API_SERVICE }}
+  WORKER_SERVICE: ${{ vars.WORKER_SERVICE }}
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install project
+        run: python -m pip install --upgrade pip && pip install -e ".[dev]"
+      - name: Lint
+        run: ruff check .
+      - name: Tests
+        run: pytest
+      - name: Compile check
+        run: python -m compileall -q app tests
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "1.9.8"
+      - name: Terraform format
+        run: terraform -chdir=infra/environments/dev fmt -check -recursive
+      - name: Terraform validate
+        run: terraform -chdir=infra/environments/dev init -backend=false && terraform -chdir=infra/environments/dev validate
+
+  build-and-deploy:
+    if: github.event_name != 'pull_request'
+    needs: checks
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    environment: dev
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure AWS credentials with OIDC
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+      - name: Login to ECR
+        id: ecr
+        uses: aws-actions/amazon-ecr-login@v2
+      - name: Build and push API image
+        env:
+          IMAGE_TAG: ${{ github.sha }}
+        run: |
+          docker build --tag "$ECR_REGISTRY/$API_REPOSITORY:$IMAGE_TAG" .
+          docker push "$ECR_REGISTRY/$API_REPOSITORY:$IMAGE_TAG"
+      - name: Build and push worker image
+        env:
+          IMAGE_TAG: ${{ github.sha }}
+        run: |
+          docker tag "$ECR_REGISTRY/$API_REPOSITORY:$IMAGE_TAG" "$ECR_REGISTRY/$WORKER_REPOSITORY:$IMAGE_TAG"
+          docker push "$ECR_REGISTRY/$WORKER_REPOSITORY:$IMAGE_TAG"
+      - name: Scan image
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          image-ref: ${{ env.ECR_REGISTRY }}/${{ env.API_REPOSITORY }}:${{ github.sha }}
+          format: table
+          exit-code: "1"
+          ignore-unfixed: true
+          severity: CRITICAL,HIGH
+      - name: Register and deploy API
+        run: |
+          aws ecs update-service --cluster "$ECS_CLUSTER" --service "$API_SERVICE" --force-new-deployment >/dev/null
+          aws ecs wait services-stable --cluster "$ECS_CLUSTER" --services "$API_SERVICE"
+      - name: Deploy worker
+        run: |
+          aws ecs update-service --cluster "$ECS_CLUSTER" --service "$WORKER_SERVICE" --force-new-deployment >/dev/null
+          aws ecs wait services-stable --cluster "$ECS_CLUSTER" --services "$WORKER_SERVICE"
