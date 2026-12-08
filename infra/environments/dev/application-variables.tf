@@ -1,4 +1,6 @@
+
 # Batch 13 — application deployment variables
+
 variable "database_master_username" {
   type    = string
   default = "agriflow"
@@ -52,4 +54,11 @@ variable "api_desired_count" {
 variable "worker_desired_count" {
   type    = number
   default = 1
+}
+
+variable "alb_certificate_arn" {
+  type        = string
+  default     = null
+  nullable    = true
+  description = "Optional ACM certificate ARN. When set, HTTP redirects to HTTPS."
 }

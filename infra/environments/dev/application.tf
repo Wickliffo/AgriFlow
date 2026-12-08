@@ -1,3 +1,4 @@
+
 # Batch 13 — RDS, ECS Fargate, ALB, and IAM deployment
 
 data "aws_region" "current" {}
@@ -51,9 +52,9 @@ resource "aws_db_instance" "this" {
   multi_az            = false
 
   backup_retention_period = 7
-  deletion_protection     = false
-  skip_final_snapshot     = true
-  apply_immediately       = false
+  deletion_protection    = false
+  skip_final_snapshot    = true
+  apply_immediately      = false
 
   tags = local.common_tags
 }
@@ -107,13 +108,6 @@ resource "aws_cloudwatch_log_group" "api" {
 
 resource "aws_cloudwatch_log_group" "worker" {
   name              = "/ecs/${local.name}/worker"
-  retention_in_days = 14
-
-  tags = local.common_tags
-}
-
-resource "aws_cloudwatch_log_group" "migration" {
-  name              = "/ecs/${local.name}/migration"
   retention_in_days = 14
 
   tags = local.common_tags
@@ -342,58 +336,6 @@ resource "aws_ecs_task_definition" "worker" {
           "awslogs-group"         = aws_cloudwatch_log_group.worker.name
           "awslogs-region"        = data.aws_region.current.name
           "awslogs-stream-prefix" = "worker"
-        }
-      }
-    }
-  ])
-
-  tags = local.common_tags
-}
-
-
-# -------------------------------------------------------------------
-# Migration task definition
-# -------------------------------------------------------------------
-
-resource "aws_ecs_task_definition" "migration" {
-  family                   = "${local.name}-migration"
-  requires_compatibilities = ["FARGATE"]
-  network_mode             = "awsvpc"
-
-  cpu    = var.api_cpu
-  memory = var.api_memory
-
-  execution_role_arn = aws_iam_role.ecs_execution.arn
-  task_role_arn      = aws_iam_role.ecs_task.arn
-
-  container_definitions = jsonencode([
-    {
-      name      = "migration"
-      image     = local.api_image
-      essential = true
-
-      command = [
-        "alembic",
-        "upgrade",
-        "head",
-      ]
-
-      environment = local.common_environment
-
-      secrets = [
-        {
-          name      = "DB_PASSWORD"
-          valueFrom = local.database_password_secret
-        }
-      ]
-
-      logConfiguration = {
-        logDriver = "awslogs"
-
-        options = {
-          "awslogs-group"         = aws_cloudwatch_log_group.migration.name
-          "awslogs-region"        = data.aws_region.current.name
-          "awslogs-stream-prefix" = "migration"
         }
       }
     }

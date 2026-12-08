@@ -58,13 +58,13 @@ class LocalWorker:
         history.status = EventProcessingStatus.PROCESSING
         history.last_error = None
 
-        # Persist the attempt before business processing. This allows a
-        # redelivered SQS message to increment the same event history.
+        # Persist the attempt before business processing so redelivered
+        # messages increment the same event history row.
         self.db.commit()
 
         try:
-            # The business operation and success status are committed together.
-            # If the operation fails, the savepoint rolls back its partial writes.
+            # Business writes and SUCCEEDED state commit together.
+            # If _handle fails, the nested transaction rolls back partial writes.
             with self.db.begin_nested():
                 self._handle(message)
 
@@ -77,7 +77,9 @@ class LocalWorker:
             self.db.commit()
 
         except Exception as exc:
-            self.db.rollback()
+            # Roll back any in-progress state before recording failure metadata.
+            if self.db.in_transaction():
+                self.db.rollback()
 
             history = self.db.scalar(
                 select(EventProcessingHistory).where(
@@ -85,27 +87,22 @@ class LocalWorker:
                 )
             )
 
+            attempts = 0
             if history is not None:
                 history.status = EventProcessingStatus.FAILED
-                history.last_error = str(exc)
+                history.last_error = str(exc)[:1000]
+                attempts = history.attempts
                 self.db.commit()
 
-            # LocalQueue removes a message when received, so it needs an
-            # explicit retry. SQS must not be republished here: leaving the
-            # original unacknowledged lets its visibility timeout and DLQ
-            # redrive policy control retries.
-            if (
-                isinstance(self.queue, LocalQueue)
-                and history is not None
-                and history.attempts < self.max_attempts
-            ):
+            # LocalQueue removes a message on receive, so re-publish up to max_attempts.
+            # Broker queues (SQS / Service Bus Peek-Lock) stay unacknowledged so
+            # lock expiration / visibility timeout and DLQ policy handle retries.
+            if isinstance(self.queue, LocalQueue) and attempts < self.max_attempts:
                 self.queue.publish(message)
 
             return True
 
-        # Acknowledge only after the database transaction succeeds.
-        # If acknowledgement fails, redelivery is safe because the history
-        # row already records successful processing.
+        # Acknowledge only after the database commit succeeds.
         self.queue.ack(message)
 
         return True
@@ -155,7 +152,7 @@ class LocalWorker:
             journal.post_payment_reversal(self.db, payment)
             return
 
-        # These states are meaningful events but do not create a cash journal.
+        # These states are valid lifecycle events but do not post cash journal entries.
         if payment.state in {
             PaymentState.FAILED,
             PaymentState.UNKNOWN,

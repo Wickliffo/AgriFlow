@@ -172,9 +172,7 @@ def test_late_success_callback_resolves_unknown_payment_through_review() -> None
         assert payment.state == PaymentState.SUCCEEDED
 
         transitions = session.scalars(
-            select(PaymentTransition)
-            .where(PaymentTransition.payment_instruction_id == payment.id)
-            .order_by(PaymentTransition.sequence_number)
+            select(PaymentTransition).where(PaymentTransition.payment_instruction_id == payment.id)
         ).all()
 
         assert [transition.to_state for transition in transitions] == [

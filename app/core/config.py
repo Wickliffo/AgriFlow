@@ -1,4 +1,4 @@
-# Batch 2 — central configuration for local PostgreSQL and AWS RDS
+# Batch 2 — central configuration for local, AWS, and Azure deployments
 
 from functools import lru_cache
 from typing import Literal
@@ -20,11 +20,10 @@ class Settings(BaseSettings):
     app_env: str = "development"
     log_level: str = "INFO"
 
-    # Local development continues to use DATABASE_URL from .env.
+    # Local PostgreSQL configuration.
     database_url: str = "postgresql+psycopg://agriflow:agriflow@localhost:5432/agriflow"
 
-    # AWS RDS connection components. The password is injected by ECS
-    # from Secrets Manager and is never committed to the repository.
+    # AWS RDS / Azure PostgreSQL connection components.
     db_host: str | None = None
     db_port: int = 5432
     db_name: str = "agriflow"
@@ -33,13 +32,19 @@ class Settings(BaseSettings):
 
     payment_provider: str = "simulated"
 
-    queue_backend: Literal["local", "sqs"] = "local"
-    sqs_queue_url: str | None = None
+    # Queue backend selection.
+    queue_backend: Literal["local", "sqs", "servicebus"] = "local"
 
+    # AWS SQS.
+    sqs_queue_url: str | None = None
     aws_region: str = "af-south-1"
 
+    # Azure Service Bus.
+    servicebus_fully_qualified_namespace: str | None = None
+    servicebus_queue_name: str | None = None
+
     @model_validator(mode="after")
-    def build_database_url_for_rds(self):
+    def build_database_url_for_cloud(self):
         if self.db_host:
             if not self.db_password:
                 raise ValueError("DB_PASSWORD is required when DB_HOST is configured")

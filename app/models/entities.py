@@ -13,7 +13,6 @@ from sqlalchemy import (
     Enum,
     ForeignKey,
     Index,
-    Integer,
     Numeric,
     String,
     Text,
@@ -267,19 +266,11 @@ class PaymentAttempt(Base, TimestampMixin):
 
 class PaymentTransition(Base):
     __tablename__ = "payment_transitions"
-    __table_args__ = (
-        UniqueConstraint(
-            "payment_instruction_id",
-            "sequence_number",
-            name="uq_payment_transitions_payment_sequence",
-        ),
-    )
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
     payment_instruction_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("payment_instructions.id"), index=True
     )
-    sequence_number: Mapped[int] = mapped_column(Integer, nullable=False)
     from_state: Mapped[PaymentState | None] = mapped_column(
         Enum(PaymentState, name="transition_from_state")
     )

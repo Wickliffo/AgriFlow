@@ -1,3 +1,4 @@
+
 # Batch 14 — SQS, DLQ, S3 archive foundation, IAM and alarms
 
 resource "aws_sqs_queue" "dlq" {
@@ -79,20 +80,6 @@ resource "aws_s3_bucket_lifecycle_configuration" "archive" {
       days = 365
     }
   }
-}
-
-
-# -------------------------------------------------------------------
-# Secrets Manager — database URL
-# -------------------------------------------------------------------
-
-resource "aws_secretsmanager_secret" "database_url" {
-  name = "${local.name}-database-url"
-
-  tags = merge(
-    local.common_tags,
-    { Name = "${local.name}-database-url" },
-  )
 }
 
 

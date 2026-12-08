@@ -1,16 +1,20 @@
 # Batch 8 — worker process entrypoint
 
+import logging
 import time
 
 from app.core.config import get_settings
 from app.db.session import SessionLocal
+from app.integrations.servicebus_queue import ServiceBusQueue
 from app.integrations.sqs_queue import SqsQueue
 from app.services.outbox import publish_pending
-from app.workers.local_queue import LocalQueue
+from app.workers.local_queue import LocalQueue, QueueBackend
 from app.workers.worker import LocalWorker
 
+logger = logging.getLogger(__name__)
 
-def create_queue() -> LocalQueue | SqsQueue:
+
+def create_queue() -> QueueBackend:
     settings = get_settings()
 
     if settings.queue_backend == "local":
@@ -25,38 +29,81 @@ def create_queue() -> LocalQueue | SqsQueue:
             region_name=settings.aws_region,
         )
 
+    if settings.queue_backend == "servicebus":
+        if not settings.servicebus_fully_qualified_namespace:
+            raise RuntimeError(
+                "QUEUE_BACKEND is servicebus but "
+                "SERVICEBUS_FULLY_QUALIFIED_NAMESPACE is not configured"
+            )
+
+        if not settings.servicebus_queue_name:
+            raise RuntimeError(
+                "QUEUE_BACKEND is servicebus but SERVICEBUS_QUEUE_NAME is not configured"
+            )
+
+        return ServiceBusQueue(
+            fully_qualified_namespace=settings.servicebus_fully_qualified_namespace,
+            queue_name=settings.servicebus_queue_name,
+        )
+
     raise RuntimeError(f"unsupported_queue_backend:{settings.queue_backend}")
 
 
-def run_once() -> int:
-    queue = create_queue()
+def _close_queue(queue: QueueBackend | None) -> None:
+    if queue is None:
+        return
 
-    with SessionLocal() as session:
-        published = publish_pending(session, queue)
+    close = getattr(queue, "close", None)
+    if callable(close):
+        try:
+            close()
+        except Exception:
+            logger.exception("worker_queue_close_failed")
 
-        worker = LocalWorker(
-            db=session,
-            queue=queue,
-            max_attempts=5,
-        )
 
-        worker.drain()
+def run_once(queue: QueueBackend | None = None) -> int:
+    owns_queue = queue is None
+    active_queue = queue if queue is not None else create_queue()
 
-    return published
+    try:
+        with SessionLocal() as session:
+            published = publish_pending(session, active_queue)
+
+            worker = LocalWorker(
+                db=session,
+                queue=active_queue,
+                max_attempts=5,
+            )
+
+            worker.drain()
+
+        return published
+
+    finally:
+        if owns_queue:
+            _close_queue(active_queue)
 
 
 def run_forever(interval_seconds: float = 2.0) -> None:
-    while True:
-        try:
-            run_once()
-        except Exception:
-            # Keep the worker process alive after transient database or
-            # queue errors. The exception is still visible in container logs.
-            import logging
+    queue: QueueBackend | None = None
 
-            logging.getLogger(__name__).exception("worker_iteration_failed")
+    try:
+        while True:
+            try:
+                if queue is None:
+                    queue = create_queue()
 
-        time.sleep(interval_seconds)
+                run_once(queue=queue)
+            except Exception:
+                logger.exception("worker_iteration_failed")
+                # Reset a potentially unhealthy client/connection so the next
+                # iteration re-initializes cleanly.
+                _close_queue(queue)
+                queue = None
+
+            time.sleep(interval_seconds)
+    finally:
+        _close_queue(queue)
 
 
 if __name__ == "__main__":

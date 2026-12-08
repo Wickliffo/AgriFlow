@@ -4,7 +4,7 @@ from decimal import Decimal
 from uuid import UUID
 
 from fastapi import HTTPException, status
-from sqlalchemy import func, select
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.models import (
@@ -112,13 +112,13 @@ def create_payment_instruction(
 
     if farmer is None:
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail="delivery_farmer_missing",
         )
 
     if delivery.total_value <= Decimal("0"):
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail="delivery_has_no_value",
         )
 
@@ -135,7 +135,6 @@ def create_payment_instruction(
 
     payment.transitions.append(
         PaymentTransition(
-            sequence_number=1,
             from_state=None,
             to_state=PaymentState.PENDING,
             reason="payment_instruction_created",
@@ -154,19 +153,6 @@ def transition_payment(
     payment: PaymentInstruction,
     request: PaymentTransitionRequest,
 ) -> PaymentInstruction:
-    # Lock the parent row to serialize transitions for this payment.
-    payment = db.scalar(
-        select(PaymentInstruction)
-        .where(PaymentInstruction.id == payment.id)
-        .with_for_update()
-        .execution_options(populate_existing=True)
-    )
-    if payment is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="payment_instruction_not_found",
-        )
-
     current = PaymentState(payment.state)
     target = PaymentState(request.to_state)
 
@@ -218,15 +204,8 @@ def transition_payment(
     if request.provider_reference:
         payment.provider_reference = request.provider_reference
 
-    last_sequence = db.scalar(
-        select(func.coalesce(func.max(PaymentTransition.sequence_number), 0)).where(
-            PaymentTransition.payment_instruction_id == payment.id
-        )
-    )
-
     payment.transitions.append(
         PaymentTransition(
-            sequence_number=last_sequence + 1,
             from_state=current,
             to_state=target,
             reason=request.reason,

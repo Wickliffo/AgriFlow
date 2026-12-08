@@ -53,3 +53,11 @@ infra/**/terraform.tfvars
 
 # Generated reports
 reports/generated/
+
+# Terraform local state, plans, variables, and working directory
+**/.terraform/*
+*.tfstate
+*.tfstate.*
+*.tfplan
+*.tfvars
+*.tfvars.json

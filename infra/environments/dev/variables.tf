@@ -45,9 +45,3 @@ variable "alb_ingress_cidrs" {
   default     = []
   description = "Explicit trusted client CIDRs allowed to reach the ALB."
 }
-
-variable "alb_certificate_arn" {
-  type        = string
-  default     = null
-  description = "Optional ACM certificate ARN for the ALB HTTPS listener."
-}

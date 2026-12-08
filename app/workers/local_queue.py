@@ -1,8 +1,9 @@
-# Batch 8 — local queue abstraction
+# Batch 8 — local queue abstraction and shared queue contract
+
 from collections import deque
 from dataclasses import dataclass
 from threading import Lock
-from typing import Any
+from typing import Any, Protocol
 
 
 @dataclass(frozen=True)
@@ -11,6 +12,16 @@ class QueueMessage:
     event_type: str
     payload: dict[str, Any]
     receipt_handle: str | None = None
+
+
+class QueueBackend(Protocol):
+    """Common interface implemented by local and cloud queue adapters."""
+
+    def publish(self, message: QueueMessage) -> None: ...
+
+    def receive(self) -> QueueMessage | None: ...
+
+    def ack(self, message: QueueMessage) -> None: ...
 
 
 class LocalQueue:
