@@ -45,78 +45,56 @@ The local environment supports development and testing. AWS and Azure provide al
 
 ### High-level application architecture
 
-```mermaid
-flowchart TD
-    Client[API Client] --> API[FastAPI Application]
+```text
+[API Client] ---> [FastAPI Application]
+                        |
+                        +---> [(PostgreSQL)]
+                        +---> [Delivery and Pricing Services]
+                        +---> [Payment Services]
+                                    |
+                                    +---> [Simulated Payment Provider] ---> [Callback Processing] ---> [(PostgreSQL)]
+                                    +---> [Transactional Outbox] ---> [Queue Backend]
+                                                                            |
+                                                                            v
+                                                                   [Background Worker] ---> [(PostgreSQL)]
 
-    API --> DB[(PostgreSQL)]
-    API --> Delivery[Delivery and Pricing Services]
-    API --> Payment[Payment Services]
-
-    Payment --> Provider[Simulated Payment Provider]
-    Provider --> Callback[Callback Processing]
-    Callback --> DB
-
-    Payment --> Outbox[Transactional Outbox]
-    Outbox --> Queue[Queue Backend]
-
-    Queue --> Worker[Background Worker]
-    Worker --> DB
-
-    DB --> Journal[Settlement Journal]
-    DB --> Reconciliation[Reconciliation]
+[(PostgreSQL)] ---> [Settlement Journal]
+[(PostgreSQL)] ---> [Reconciliation]
 ```
 
 ### Cloud architecture
 
-```mermaid
-flowchart TB
-    subgraph Source["Source and delivery"]
-        GitHub[GitHub Repository]
-        Actions[GitHub Actions]
-        Terraform[Terraform]
-    end
++-------------------------------------------------------------------+
+| Source and delivery                                               |
+| [GitHub Repository] ---> [GitHub Actions] ---> [Terraform]        |
++-------------------------------------------------------------------+
+        |                                                |
+        v                                                v
++-------------------------------+   +-------------------------------+
+| AWS Environment               |   | Azure Environment             |
+| [Application Load Balancer]   |   | [Azure Container Registry]    |
+| [ECS Fargate API and Worker]  |   | [Azure Container Apps]        |
+| [ECR]                         |   | [(Azure Database for           |
+| [(RDS PostgreSQL)]            |   |  PostgreSQL)]                 |
+| [SQS and Dead-Letter Queue]   |   | [Azure Service Bus]           |
+| [AWS Secrets Manager]         |   | [Azure Key Vault]             |
+| [CloudWatch]                  |   | [Managed Identity]            |
+|                               |   | [Azure Monitor and Log        |
+|                               |   |  Analytics]                   |
++-------------------------------+   +-------------------------------+
 
-    subgraph AWS["AWS Environment"]
-        ALB[Application Load Balancer]
-        ECS[ECS Fargate API and Worker]
-        ECR[ECR]
-        RDS[(RDS PostgreSQL)]
-        SQS[SQS and Dead-Letter Queue]
-        Secrets[AWS Secrets Manager]
-        Monitor[CloudWatch]
-    end
+[GitHub Actions] ---> [ECR] and [ACR]
+[Terraform]      ---> AWS Environment and Azure Environment
 
-    subgraph Azure["Azure Environment"]
-        ACR[Azure Container Registry]
-        ACA[Azure Container Apps]
-        PG[(Azure Database for PostgreSQL)]
-        SB[Azure Service Bus]
-        KV[Azure Key Vault]
-        MI[Managed Identity]
-        Monitor2[Azure Monitor and Log Analytics]
-    end
+AWS flows:
+[ALB] ---> [ECS] <--- [ECR]
+[ECS] ---> [RDS], [SQS], [CloudWatch]
+[AWS Secrets Manager] ---> [ECS]
 
-    GitHub --> Actions
-    Actions --> ECR
-    Actions --> ACR
-    Terraform --> AWS
-    Terraform --> Azure
-
-    ALB --> ECS
-    ECR --> ECS
-    ECS --> RDS
-    ECS --> SQS
-    Secrets --> ECS
-    ECS --> Monitor
-
-    ACR --> ACA
-    ACA --> PG
-    ACA --> SB
-    KV --> ACA
-    MI --> ACA
-    ACA --> Monitor2
-```
+Azure flows:
+[ACR] ---> [ACA]
+[ACA] ---> [PostgreSQL], [Service Bus], [Log Analytics]
+[Managed Identity] ---> [ACR], [Service Bus], [Key Vault]
 
 The diagram represents the intended service relationships. Individual resources and deployment capabilities are documented separately for each cloud.
 
@@ -281,28 +259,17 @@ It deploys the same application using Azure-managed services and a separate Terr
 
 ### Azure deployment architecture
 
-```mermaid
-flowchart TB
-    Internet[API Consumers] --> Ingress[Container Apps Ingress]
-    ACR[Azure Container Registry] --> API[Container Apps API]
-    ACR --> Worker[Container Apps Worker]
+[API Consumers] ---> [Container Apps Ingress] ---> [Container Apps API]
+                                                     |        |
+[Azure Container Registry] ---> [Container Apps API] |        +---> [(PostgreSQL Flexible Server)]
+[Azure Container Registry] ---> [Container Apps Worker]       +---> [Transactional Outbox] ---> [Azure Service Bus]
+                                                                                                       |
+                                                                                                       v
+                                                                                           [Container Apps Worker] ---> [(PostgreSQL Flexible Server)]
 
-    Ingress --> API
-
-    API --> PostgreSQL[(PostgreSQL Flexible Server)]
-    API --> Outbox[Transactional Outbox]
-    Outbox --> ServiceBus[Azure Service Bus]
-
-    ServiceBus --> Worker
-    Worker --> PostgreSQL
-
-    Identity[Managed Identity] --> ACR
-    Identity --> ServiceBus
-    Identity --> KeyVault[Azure Key Vault]
-
-    API --> Logs[Log Analytics]
-    Worker --> Logs
-```
+[Managed Identity] ---> [Azure Container Registry], [Azure Service Bus], [Azure Key Vault]
+[Container Apps API]    ---> [Log Analytics]
+[Container Apps Worker] ---> [Log Analytics]
 
 ### Networking and identity
 
